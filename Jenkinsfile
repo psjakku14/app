@@ -1,19 +1,17 @@
-
 pipeline {
     agent any
 
     environment {
         DOCKER_IMAGE = "my-python-app:${BUILD_NUMBER}"
         DOCKER_REGISTRY = "my-python-app"
-        KUBECONFIG = "/home/jenkins/.kube/config"
+        KUBECONFIG = "/var/lib/jenkins/.kube/config"
     }
 
     stages {
         stage('Checkout') {
             steps {
-                echo "Checking out code..."
-                // For local testing, we'll skip git checkout
-                echo "Code ready in workspace"
+                echo "Checking out code from GitHub..."
+                checkout scm
             }
         }
 
@@ -48,7 +46,8 @@ pipeline {
             steps {
                 echo "Deploying to Kubernetes..."
                 sh '''
-                    kubectl set image deployment/python-app-deployment python-app=${DOCKER_REGISTRY}:${BUILD_NUMBER} -n python-app --record
+                    export KUBECONFIG=${KUBECONFIG}
+                    kubectl set image deployment/python-app-deployment python-app=${DOCKER_REGISTRY}:${BUILD_NUMBER} -n python-app 2>/dev/null || kubectl apply -f deployment.yaml
                     kubectl rollout status deployment/python-app-deployment -n python-app
                 '''
             }
@@ -58,6 +57,7 @@ pipeline {
             steps {
                 echo "Verifying deployment..."
                 sh '''
+                    export KUBECONFIG=${KUBECONFIG}
                     kubectl get pods -n python-app
                     kubectl get services -n python-app
                 '''
@@ -66,8 +66,9 @@ pipeline {
 
         stage('Health Check') {
             steps {
-                echo "Checking application health..."
+                echo "Running health check..."
                 sh '''
+                    export KUBECONFIG=${KUBECONFIG}
                     sleep 10
                     kubectl port-forward -n python-app service/python-app-service 8081:80 &
                     sleep 2
@@ -79,11 +80,10 @@ pipeline {
 
     post {
         success {
-            echo "Pipeline completed successfully!"
+            echo "✅ Deployed python-webapp:${BUILD_NUMBER} to Kubernetes successfully."
         }
         failure {
-            echo "Pipeline failed!"
+            echo "❌ Pipeline failed!"
         }
     }
 }
-
